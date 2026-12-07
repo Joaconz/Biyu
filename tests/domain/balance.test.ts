@@ -186,7 +186,7 @@ describe('computeMonthlySummary con opciones', () => {
     amount_ars: amount,
     transaction: { id: type, type, category_id: 'c', account_id: 'a', first_period: '2026-10-01', deleted_at: null },
   })
-  const linked: SummaryDebt = { transaction_id: 't', direction: 'owed_to_me', amount_ars: '60000.00', transaction_first_period: '2026-10-01', transaction_deleted_at: null }
+  const linked: SummaryDebt = { transaction_id: 't', direction: 'owed_to_me', amount_ars: '60000.00', transaction_first_period: '2026-10-01', transaction_installments_count: 1, transaction_deleted_at: null }
   const loose: LooseDebt = { direction: 'owed_to_me', amount_ars: '20000.00', incurred_on: '2026-10-05', status: 'pending', settled_at: null }
   const entries = [entry('income', '100000'), entry('expense', '120000')]
 

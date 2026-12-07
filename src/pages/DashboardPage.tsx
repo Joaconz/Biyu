@@ -123,7 +123,7 @@ export function DashboardPage() {
               </StatTile>
               {/*
                 US-30: el neto es un dato secundario; el número grande sigue siendo el bruto (ADR-006). Solo
-                aparece si alguna deuda cuenta para el período (ADR-037 §6).
+                aparece si alguna deuda cuenta para el período: la de un gasto en cuotas, en cada mes con una cuota (ADR-056).
               */}
               {summary.hasReimbursements && (
                 <StatTile testId="dashboard-net-reimbursements" label="Neto de reembolsos" className="col-span-2">
@@ -137,11 +137,6 @@ export function DashboardPage() {
                       Ver deudas
                     </Link>
                   </div>
-                  {summary.netOfReimbursements.isNegative() && (
-                    <p data-testid="dashboard-net-reimbursements-note" className="text-footnote font-normal text-muted-foreground">
-                      Las deudas se descuentan enteras en el mes de la compra, aunque sea en cuotas.
-                    </p>
-                  )}
                 </StatTile>
               )}
             </div>
