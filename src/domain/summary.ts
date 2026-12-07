@@ -1,7 +1,7 @@
-import { formatPeriod, type Period } from './period'
+import { fromDbDate, formatPeriod, type Period } from './period'
 import { type BalanceOptions, type BalanceParts, computeNetSpent, DEFAULT_BALANCE_OPTIONS } from './balance'
 import { argentinaDateOf } from './debts'
-import { Decimal, parseMoney } from './money'
+import { Decimal, parseMoney, prorate } from './money'
 
 // Filas como las entrega src/lib/dashboard.ts: los montos son string porque se piden con ::text (C2).
 export interface SummaryEntry {
@@ -38,6 +38,8 @@ export interface SummaryDebt {
   direction: 'owed_to_me' | 'i_owe'
   amount_ars: string
   transaction_first_period: string | null
+  /** Cuotas del gasto de origen: la deuda se reparte entre ellas (ADR-056). null si la deuda es suelta. */
+  transaction_installments_count: number | null
   /** Baja lógica del gasto de origen; null si está vigente o si la deuda es suelta. */
   transaction_deleted_at: string | null
 }
@@ -214,9 +216,9 @@ export function computeMonthlySummary(
     })
     .sort((a, b) => b.amount.comparedTo(a.amount))
 
-  // La deuda se imputa entera al mes de nacimiento de la compra (04-data-model, consulta 6, ADR-037 §6).
-  const counted = debts.filter((d) => countsForNet(d, key))
-  const reimbursed = counted.reduce((acc, d) => acc.plus(parseMoney(d.amount_ars)), new Decimal(0))
+  // La deuda se reparte entre las cuotas del gasto, igual que sus imputaciones (04-data-model, consulta 6, ADR-056).
+  const shares = debts.map((d) => reimbursementShare(d, period)).filter((s): s is Decimal => s !== null)
+  const reimbursed = shares.reduce((acc, s) => acc.plus(s), new Decimal(0))
 
   const loose = looseDebtMovement(looseDebts, period)
   const balanceParts: BalanceParts = {
@@ -239,7 +241,7 @@ export function computeMonthlySummary(
     looseDebtActivity: loose.hasEvents,
     inheritedInstallments: inherited,
     netOfReimbursements: expenses.minus(reimbursed),
-    hasReimbursements: counted.length > 0,
+    hasReimbursements: shares.length > 0,
     byCategory,
     byAccount,
     categoryExpenses,
@@ -310,17 +312,20 @@ export function compareCategoryExpenses(
 }
 
 /**
- * Qué deuda resta en el neto de reembolsos del período (US-30, ADR-037 §6): a favor, pendiente o
- * saldada, vinculada a un gasto sin baja lógica (§4) cuya compra nace en el período. Las sueltas y
- * las `i_owe` no cuentan (ADR-006).
+ * Cuánto resta una deuda en el neto de reembolsos del período (US-30, ADR-037 §4, ADR-056), o null si no
+ * cuenta. Cuenta la deuda a favor, pendiente o saldada, vinculada a un gasto sin baja lógica, en cada mes
+ * en que ese gasto tiene una cuota: resta la parte de esa cuota, con el reparto de las imputaciones
+ * (base truncada y la última absorbe el resto, C3), así que entre todas las cuotas suman la deuda
+ * entera. Las sueltas y las `i_owe` no cuentan (ADR-006).
  */
-function countsForNet(d: SummaryDebt, periodKey: string): boolean {
-  return (
-    d.direction === 'owed_to_me' &&
-    d.transaction_id !== null &&
-    d.transaction_deleted_at === null &&
-    d.transaction_first_period === periodKey
-  )
+export function reimbursementShare(d: SummaryDebt, period: Period): Decimal | null {
+  if (d.direction !== 'owed_to_me' || d.transaction_id === null || d.transaction_deleted_at !== null) return null
+  if (d.transaction_first_period === null) return null
+  const count = d.transaction_installments_count ?? 1
+  const first = fromDbDate(d.transaction_first_period)
+  const index = period.year * 12 + period.month - (first.year * 12 + first.month)
+  if (index < 0 || index >= count) return null
+  return prorate(parseMoney(d.amount_ars), count)[index]
 }
 
 /**

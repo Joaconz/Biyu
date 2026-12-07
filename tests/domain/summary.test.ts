@@ -73,12 +73,13 @@ describe('computeMonthlySummary', () => {
     const s = computeMonthlySummary([entry({ installment_number: 2, amount_ars: '500', tx: { type: 'income' } })], [], P)
     expect(s.inheritedInstallments.toFixed(2)).toBe('0.00')
   })
-  describe('neto de reembolsos (US-30, ADR-037 §6)', () => {
+  describe('neto de reembolsos (US-30, ADR-056)', () => {
     const debt = (over: Partial<SummaryDebt> = {}): SummaryDebt => ({
       transaction_id: 't',
       direction: 'owed_to_me',
       amount_ars: '60000.00',
       transaction_first_period: '2026-09-01',
+      transaction_installments_count: 1,
       transaction_deleted_at: null,
       ...over,
     })
@@ -93,10 +94,40 @@ describe('computeMonthlySummary', () => {
     it('varias deudas del período se suman (CA-2: el estado no entra; el loader no filtra por él)', () =>
       expect(net([debt(), debt({ transaction_id: 't2', amount_ars: '1000.00' })])).toEqual(['120000.00', '59000.00', true]))
 
-    it('CA-3: compra en 12 cuotas: en el mes de la compra el neto es negativo; en el siguiente no hay fila', () => {
+    it('compra en 12 cuotas: cada mes con cuota resta la parte de la deuda de esa cuota', () => {
       const cuota = [entry({ amount_ars: '10000.00' })]
-      expect(net([debt()], cuota)).toEqual(['10000.00', '-50000.00', true])
-      expect(net([debt({ transaction_first_period: '2026-08-01' })], cuota)).toEqual(['10000.00', '10000.00', false])
+      const enCuotas = (first: string) => debt({ transaction_first_period: first, transaction_installments_count: 12 })
+      expect(net([enCuotas('2026-09-01')], cuota)).toEqual(['10000.00', '5000.00', true])
+      expect(net([enCuotas('2026-08-01')], cuota)).toEqual(['10000.00', '5000.00', true])
+      expect(net([enCuotas('2025-10-01')], cuota)).toEqual(['10000.00', '5000.00', true]) // cuota 12
+    })
+
+    it('fuera de las cuotas del gasto no resta ni muestra la fila', () => {
+      const cuota = [entry({ amount_ars: '10000.00' })]
+      expect(net([debt({ transaction_first_period: '2025-09-01', transaction_installments_count: 12 })], cuota))
+        .toEqual(['10000.00', '10000.00', false])
+      expect(net([debt({ transaction_first_period: '2026-10-01', transaction_installments_count: 3 })], cuota))
+        .toEqual(['10000.00', '10000.00', false])
+    })
+
+    it('600.000 en 3 cuotas asignado entero al otro: cada mes la cuota y el reembolso se anulan', () => {
+      const tx = generateLedgerEntries(new Decimal('600000.00'), null, 3, P)
+      const d = debt({ amount_ars: '600000.00', transaction_installments_count: 3 })
+      for (const e of tx) {
+        const s = computeMonthlySummary(
+          [entry({ period: `${formatPeriod(e.period)}-01`, installment_number: e.installmentNumber, amount_ars: e.amountArs.toFixed(2) })],
+          [d],
+          e.period,
+        )
+        expect([s.expenses.toFixed(2), s.netOfReimbursements.toFixed(2)]).toEqual(['200000.00', '0.00'])
+      }
+    })
+
+    it('las partes con resto suman la deuda entera: la última cuota absorbe el resto (C3)', () => {
+      const d = debt({ amount_ars: '100000.00', transaction_installments_count: 3 })
+      const parts = [0, 1, 2].map((i) =>
+        computeMonthlySummary([], [d], { year: 2026, month: 9 + i }).balanceParts.reimbursed.toFixed(2))
+      expect(parts).toEqual(['33333.33', '33333.33', '33333.34'])
     })
 
     it('CA-4: las sueltas y las i_owe no cuentan ni hacen aparecer la fila', () =>

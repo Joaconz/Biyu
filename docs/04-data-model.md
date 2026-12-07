@@ -388,14 +388,13 @@ parten de otra tabla — está indicado en cada una.
 4. **Por cuenta** — el total agrupado por `account_id`.
 5. **Cuotas heredadas** — imputaciones cuyo `installment_number > 1`.
 6. **Neto de reembolsos** — parte de `transactions`, no de `ledger_entries`. Total gastado
-   del período menos las deudas `owed_to_me` **pendientes o saldadas** cuyo
-   `transaction_id` tiene `first_period` igual al período consultado y no tiene `deleted_at`
-   (ADR-037 §4: la deuda sigue la baja lógica de su gasto). Las deudas sueltas y las `i_owe` no
-   restan, y la fila del neto solo aparece si al menos una deuda cuenta (US-30). La deuda se imputa
-   entera al mes de nacimiento de la compra, no prorrateada entre las cuotas — si se
-   prorrateara, un gasto en 12 cuotas restaría una fracción de la deuda en cada uno de los
-   doce meses, con su propio problema de redondeo. El compromiso de reembolso nace cuando
-   nace la compra, no cuota a cuota.
+   del período menos las deudas `owed_to_me` **pendientes o saldadas** vinculadas a un gasto
+   sin `deleted_at` (ADR-037 §4: la deuda sigue la baja lógica de su gasto) que tiene una cuota en
+   el período. Cada deuda resta la parte de esa cuota: su `amount_ars` repartido en
+   `installments_count` partes con la regla de las imputaciones (base truncada, la última absorbe
+   el resto, C3), así que entre todas las cuotas resta la deuda entera (ADR-056). Un gasto de una
+   sola cuota resta la deuda entera en su mes. Las deudas sueltas y las `i_owe` no restan, y la
+   fila del neto solo aparece si al menos una deuda cuenta (US-30).
 7. **Días con registro** — parte de `transactions`, no de `ledger_entries`: días distintos
    de `occurred_on`, agrupados por `date_trunc('month', occurred_on)`, con al menos una
    transacción no borrada en el mes. Usar `ledger_entries.period` acá daría mal: una compra

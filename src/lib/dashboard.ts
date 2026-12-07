@@ -95,10 +95,10 @@ export async function fetchMonthlyLedgerEntries(period: Period): Promise<Summary
 }
 
 /**
- * Deudas que pueden restar en el neto de reembolsos del período (US-30, consulta 6): a favor y
- * vinculadas a un gasto vigente que nace en el período. El `!inner` deja afuera las sueltas; el
- * dominio (computeMonthlySummary) vuelve a aplicar la regla completa. amount_ars viaja como texto,
- * porque PostgREST manda numeric como número JSON (C2).
+ * Deudas que pueden restar en el neto de reembolsos del período (US-30, consulta 6, ADR-056): a favor y
+ * vinculadas a un gasto vigente que nació en el período o antes. El `!inner` deja afuera las sueltas; el
+ * dominio (computeMonthlySummary) se queda con las que tienen una cuota en el período y calcula su parte.
+ * amount_ars viaja como texto, porque PostgREST manda numeric como número JSON (C2).
  */
 export async function fetchMonthlyReimbursementDebts(period: Period): Promise<SummaryDebt[]> {
   const { data, error } = await supabase
@@ -107,10 +107,10 @@ export async function fetchMonthlyReimbursementDebts(period: Period): Promise<Su
       transaction_id,
       direction,
       amount_ars_text:amount_ars::text,
-      transaction:transactions!debts_transaction_fk!inner (first_period, deleted_at)
+      transaction:transactions!debts_transaction_fk!inner (first_period, installments_count, deleted_at)
     `)
     .eq('direction', 'owed_to_me')
-    .eq('transaction.first_period', toDbDate(period))
+    .lte('transaction.first_period', toDbDate(period))
     .is('transaction.deleted_at', null)
 
   if (error) throw error
@@ -119,6 +119,7 @@ export async function fetchMonthlyReimbursementDebts(period: Period): Promise<Su
     direction: row.direction,
     amount_ars: requiredText(row.amount_ars_text),
     transaction_first_period: row.transaction?.first_period ?? null,
+    transaction_installments_count: row.transaction?.installments_count ?? null,
     transaction_deleted_at: row.transaction?.deleted_at ?? null,
   }))
 }
