@@ -1,7 +1,7 @@
 import { comparePeople } from './sharedDebt'
 import type { Currency } from './fx'
 import { Decimal, formatArs, formatUsd, parseMoney } from './money'
-import { formatDisplayDate, formatPeriodLong, periodOf } from './period'
+import { formatDisplayDate, formatPeriodLong, fromDbDate, isPeriodBefore, isSamePeriod, periodOf, type Period } from './period'
 
 export type DebtDirection = 'owed_to_me' | 'i_owe'
 export type DebtStatus = 'pending' | 'settled'
@@ -31,6 +31,19 @@ export interface DebtRecord {
   linkedTransactionDeleted: boolean
   /** El gasto de origen (US-35), o null si la deuda es suelta. */
   origin: DebtOrigin | null
+  /** Sus cuotas (ADR-057), ordenadas por número. Toda deuda tiene al menos una. */
+  installments: DebtInstallmentRecord[]
+}
+
+/** Una cuota de una deuda (ADR-057), con los montos como texto (C2). */
+export interface DebtInstallmentRecord {
+  number: number
+  amount: string
+  amountArs: string
+  /** Día 1 del mes de vencimiento («2027-03-01»), o null. */
+  duePeriod: string | null
+  /** timestamptz del pago, o null si está pendiente. */
+  paidAt: string | null
 }
 
 /** Lo que se muestra del gasto de origen: el total de la compra en su moneda, no la cuota. */
@@ -83,7 +96,52 @@ export function debtsForFilter(
     return shown.sort((a, b) => instantMs(b.settledAt) - instantMs(a.settledAt) || byLoaded(a, b))
   }
   // YYYY-MM-DD ordena bien como texto.
-  return shown.sort((a, b) => b.incurredOn.localeCompare(a.incurredOn) || byLoaded(a, b))
+  const byIncurred = (a: DebtRecord, b: DebtRecord) => b.incurredOn.localeCompare(a.incurredOn) || byLoaded(a, b)
+  if (filter === 'all') return shown.sort(byIncurred)
+  // US-106, ADR-057 §6: en «Pendientes», primero las que tienen vencimiento, la más vieja arriba (las vencidas
+  // quedan primero); después las que no tienen, con el orden de siempre.
+  return shown.sort((a, b) => {
+    const dueA = nextDuePeriod(a)
+    const dueB = nextDuePeriod(b)
+    if (dueA && dueB) return dueA.localeCompare(dueB) || byIncurred(a, b)
+    if (dueA || dueB) return dueA ? -1 : 1
+    return byIncurred(a, b)
+  })
+}
+
+/** La primera cuota sin pagar, por número; null si están todas pagas. */
+export function nextPendingInstallment(debt: DebtRecord): DebtInstallmentRecord | null {
+  return debt.installments.find((i) => i.paidAt === null) ?? null
+}
+
+/** El vencimiento de la próxima cuota sin pagar («2027-03-01»), o null si no tiene o no queda ninguna. */
+export function nextDuePeriod(debt: DebtRecord): string | null {
+  return nextPendingInstallment(debt)?.duePeriod ?? null
+}
+
+export type DebtDueKind = 'overdue' | 'this_month' | 'upcoming'
+
+/** Cómo está el vencimiento de una deuda pendiente respecto de `today` (US-106). */
+export interface DebtDue {
+  kind: DebtDueKind
+  period: Period
+  /** «Vencida: noviembre 2026», «Vence este mes» o «Vence en marzo 2027». */
+  text: string
+}
+
+/**
+ * US-106, ADR-057 §5: el vencimiento de la próxima cuota sin pagar. Vencida si su mes es anterior al de hoy en
+ * Argentina, «este mes» si es el mismo. Una deuda saldada, sin vencimiento o de un gasto eliminado no tiene.
+ * `today` es el período de hoy en Argentina y entra por parámetro (C1, ADR-021).
+ */
+export function debtDue(debt: DebtRecord, today: Period): DebtDue | null {
+  if (debt.status !== 'pending' || !isVisibleDebt(debt)) return null
+  const due = nextDuePeriod(debt)
+  if (!due) return null
+  const period = fromDbDate(due)
+  if (isSamePeriod(period, today)) return { kind: 'this_month', period, text: 'Vence este mes' }
+  if (isPeriodBefore(period, today)) return { kind: 'overdue', period, text: `Vencida: ${formatPeriodLong(period)}` }
+  return { kind: 'upcoming', period, text: `Vence en ${formatPeriodLong(period)}` }
 }
 
 /**
@@ -152,7 +210,7 @@ export function debtOriginText(origin: DebtOrigin | null): string {
 
 /**
  * Totales de Deudas (US-37, ADR-037 §5): solo pendientes y visibles, en pesos con el `amount_ars`
- * congelado de cada deuda (C5). No dependen del filtro de la lista.
+ * congelado (C5) de lo que falta pagar de cada deuda (ADR-057 §9). No dependen del filtro de la lista.
  */
 export interface DebtTotals {
   owedToMe: Decimal
@@ -166,11 +224,30 @@ export function debtTotals(debts: readonly DebtRecord[]): DebtTotals {
   let iOwe = new Decimal(0)
   for (const d of debts) {
     if (d.status !== 'pending' || !isVisibleDebt(d)) continue
-    const ars = parseMoney(d.amountArs)
+    const ars = pendingAmountArs(d)
     if (d.direction === 'owed_to_me') owedToMe = owedToMe.plus(ars)
     else iOwe = iOwe.plus(ars)
   }
   return { owedToMe, iOwe, net: owedToMe.minus(iOwe) }
+}
+
+/**
+ * Lo que falta pagar de una deuda, en pesos (ADR-057 §9): la suma del `amount_ars` congelado de sus cuotas sin
+ * pagar. Con una sola cuota pendiente es el `amount_ars` de la deuda, como antes.
+ */
+export function pendingAmountArs(debt: DebtRecord): Decimal {
+  return sumUnpaid(debt, (i) => i.amountArs)
+}
+
+/** Lo mismo en la moneda de la deuda: el neto de un grupo por persona (US-91) no convierte entre monedas. */
+export function pendingAmount(debt: DebtRecord): Decimal {
+  return sumUnpaid(debt, (i) => i.amount)
+}
+
+function sumUnpaid(debt: DebtRecord, pick: (i: DebtInstallmentRecord) => string): Decimal {
+  return debt.installments
+    .filter((i) => i.paidAt === null)
+    .reduce((acc, i) => acc.plus(parseMoney(pick(i))), new Decimal(0))
 }
 
 /**
@@ -239,7 +316,7 @@ function groupNets(debts: readonly DebtRecord[]): { nets: DebtGroupNet[]; pendin
   for (const d of debts) {
     if (d.status !== 'pending') continue
     pendingCount++
-    const amount = parseMoney(d.amount)
+    const amount = pendingAmount(d)
     const signed = d.direction === 'owed_to_me' ? amount : amount.negated()
     byCurrency.set(d.currency, (byCurrency.get(d.currency) ?? new Decimal(0)).plus(signed))
   }

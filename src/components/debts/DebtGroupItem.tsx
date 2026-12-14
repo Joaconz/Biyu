@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react'
 import { DebtItem } from '@/components/debts/DebtItem'
 import { groupCountText, groupNetText, type DebtGroup, type DebtRecord } from '@/domain/debts'
+import type { Period } from '@/domain/period'
 import { cn, toTestIdSuffix } from '@/lib/utils'
 
 /**
@@ -17,6 +18,7 @@ export function DebtGroupItem({
   onReopen,
   onDelete,
   editHref,
+  todayPeriod,
 }: {
   group: DebtGroup
   expanded: boolean
@@ -27,6 +29,8 @@ export function DebtGroupItem({
   onDelete: (debt: DebtRecord) => void
   /** US-86: a dónde lleva «Editar» cada deuda del grupo. */
   editHref?: (debt: DebtRecord) => string
+  /** El mes de hoy en Argentina, para «Vencida» (US-106). */
+  todayPeriod: Period
 }) {
   const slug = toTestIdSuffix(group.name) || 'persona'
   const panelId = `debts-group-panel-${slug}`
@@ -69,7 +73,7 @@ export function DebtGroupItem({
       {expanded && (
         <div id={panelId} data-testid="debts-group-items" className="mx-2 mb-2 rounded-xl bg-secondary/50 [&>*+*]:border-t [&>*+*]:border-hairline">
           {group.debts.map((debt) => (
-            <DebtItem key={debt.id} debt={debt} busy={busyIds.has(debt.id)} onSettle={onSettle} onReopen={onReopen} onDelete={onDelete} editHref={editHref?.(debt)} />
+            <DebtItem key={debt.id} debt={debt} busy={busyIds.has(debt.id)} onSettle={onSettle} onReopen={onReopen} onDelete={onDelete} editHref={editHref?.(debt)} todayPeriod={todayPeriod} />
           ))}
         </div>
       )}

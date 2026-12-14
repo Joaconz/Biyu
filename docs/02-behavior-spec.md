@@ -38,7 +38,7 @@ Decisiones que tomé sin confirmación explícita. Revisá esta lista: si alguna
 2. **El ciclo de cierre de la tarjeta se ignora.** Una compra imputa al mes de su fecha, no al mes en que la cobra el resumen. Modelar el cierre real requeriría configurar día de cierre por tarjeta y desplazar imputaciones — complejidad que no aporta al objetivo primario.
 3. **Cuotas sin interés.** El monto total de la transacción se reparte en partes iguales. No se modela recargo por financiación.
 4. **El número grande del dashboard es el gasto, bruto por defecto.** El neto de reembolsos es un KPI secundario; el usuario puede incluirlo, junto con otras partes, en el número grande (gasto neto del Resumen, ADR-053).
-5. **Las deudas no tienen pagos parciales.** Están pendientes o saldadas.
+5. **Las deudas se pagan por cuotas enteras, no por montos libres.** Una deuda tiene una o más cuotas de monto conocido, cada una con su mes de vencimiento opcional; está saldada cuando todas están pagas (ADR-057, US-106 a US-109). Un pago de monto libre («me dio $15.000 a cuenta») sigue fuera de alcance.
 6. **Los ingresos no van en cuotas.** `installments_count > 1` solo se permite para `type = expense` sobre cuentas de tipo tarjeta de crédito.
 7. **No hay borrado físico de transacciones.** Se marcan como eliminadas (soft delete) para que el historial de un mes cerrado no cambie por accidente. Se pueden ocultar del dashboard, no evaporar.
 8. **Los períodos futuros son visibles.** Si hoy es agosto y hay cuotas hasta diciembre, el selector de mes deja ver diciembre con las imputaciones ya conocidas.
@@ -372,7 +372,7 @@ Seams, del más alto al más bajo:
 | Importación de resúmenes de tarjeta en PDF | Es la feature más compleja del sistema original y la que menos aporta al modelo de dominio. Ver ADR-005 |
 | Ciclo de cierre real de la tarjeta | Requiere configurar día de cierre por cuenta y desplazar imputaciones |
 | Cuotas con interés o recargo | Se asume financiación sin costo |
-| Pagos parciales de deudas | Una deuda está pendiente o saldada |
+| Pagos de monto libre en una deuda | Una deuda se paga por cuotas enteras de un plan (ADR-057); un pago a cuenta de cualquier monto no |
 | Presupuesto o límite por categoría | Decisión explícita: el sistema informa, no controla |
 | Patrimonio neto, inversiones, CEDEARs | Requiere saldos y cotizaciones en tiempo real |
 | Tipo de cambio automático desde una API | Manual por período |

@@ -1,6 +1,6 @@
 import type { NewDebt } from '@/domain/debtDraft'
 import type { EditableDebt } from '@/domain/debtEdit'
-import type { DebtRecord } from '@/domain/debts'
+import type { DebtInstallmentRecord, DebtRecord } from '@/domain/debts'
 import { serializeMoney, type Decimal } from '@/domain/money'
 import { supabase } from './supabase'
 
@@ -18,6 +18,7 @@ export async function createDebt(debt: NewDebt): Promise<string> {
     p_fx_rate: debt.fxRate ? asNumeric(debt.fxRate) : (null as unknown as number),
     p_incurred_on: debt.incurredOn,
     p_notes: debt.notes ?? undefined,
+    p_due_period: debt.duePeriod ?? undefined,
   })
   if (error) throw error
   return data
@@ -55,6 +56,9 @@ export async function fetchDebts(): Promise<DebtRecord[]> {
       transaction:transactions!debts_transaction_fk (
         deleted_at, currency, occurred_on, amount_text:amount::text,
         category:categories!transactions_category_fk (name)
+      ),
+      installments:debt_installments!debt_installments_debt_fk (
+        installment_number, amount_text:amount::text, amount_ars_text:amount_ars::text, due_period, paid_at
       )
     `)
   if (error) throw error
@@ -81,7 +85,30 @@ export async function fetchDebts(): Promise<DebtRecord[]> {
           occurredOn: row.transaction.occurred_on,
         }
       : null,
+    installments: toInstallments(row.installments),
   }))
+}
+
+interface InstallmentRow {
+  installment_number: number
+  amount_text: unknown
+  amount_ars_text: unknown
+  due_period: string | null
+  paid_at: string | null
+}
+
+/** Las cuotas de una deuda (ADR-057), por número. Una deuda sin cuotas rompería I19: la carga falla. */
+function toInstallments(rows: InstallmentRow[] | null): DebtInstallmentRecord[] {
+  if (!rows || rows.length === 0) throw new Error('Deuda sin cuotas')
+  return [...rows]
+    .sort((a, b) => a.installment_number - b.installment_number)
+    .map((i) => ({
+      number: i.installment_number,
+      amount: i.amount_text as string,
+      amountArs: i.amount_ars_text as string,
+      duePeriod: i.due_period,
+      paidAt: i.paid_at,
+    }))
 }
 
 /**
@@ -101,6 +128,8 @@ export interface DebtChanges {
   notes: string | null
   incurredOn?: string
   direction?: DebtRecord['direction']
+  /** El vencimiento que tiene que quedar («2027-03-01»), o null para que no tenga (US-106). */
+  duePeriod: string | null
 }
 
 /**
@@ -115,6 +144,9 @@ export async function updateDebt(id: string, changes: DebtChanges): Promise<void
     p_notes: changes.notes ?? undefined,
     p_incurred_on: changes.incurredOn,
     p_direction: changes.direction,
+    // ADR-057 §5: p_due_period en null conserva; para que no quede ninguno se pide sacarlo.
+    p_due_period: changes.duePeriod ?? undefined,
+    p_clear_due_period: changes.duePeriod === null,
   })
   if (error) throw error
 }
@@ -131,7 +163,8 @@ export async function fetchDebtForEdit(id: string): Promise<EditableDebt | null>
       transaction:transactions!debts_transaction_fk (
         deleted_at, currency, amount_text:amount::text,
         category:categories!transactions_category_fk (name)
-      )
+      ),
+      installments:debt_installments!debt_installments_debt_fk (installment_number, due_period)
     `)
     .eq('id', id)
     .maybeSingle()
@@ -151,6 +184,7 @@ export async function fetchDebtForEdit(id: string): Promise<EditableDebt | null>
     incurredOn: data.incurred_on,
     notes: data.notes,
     status: data.status,
+    duePeriod: data.installments.find((i) => i.installment_number === 1)?.due_period ?? null,
     linked: data.transaction
       ? {
           amount: data.transaction.amount_text as string,

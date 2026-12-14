@@ -13,7 +13,7 @@ import {
 const TODAY = '2026-10-30'
 const loose: EditableDebt = {
   id: 'd', person: 'Juan', direction: 'owed_to_me', amount: '10000.00', currency: 'ARS', fxRate: null,
-  incurredOn: '2026-08-15', notes: 'Nafta', status: 'pending', linked: null,
+  incurredOn: '2026-08-15', notes: 'Nafta', status: 'pending', duePeriod: null, linked: null,
 }
 const linked: EditableDebt = {
   ...loose,
@@ -99,6 +99,24 @@ describe('debtEditErrors', () => {
     }
     expect(debtEditErrors({ ...debtEditInput(usd), amount: '100,01' }, usd, TODAY).amount).toBe(
       'No puede superar el monto del gasto (US$100,00)',
+    )
+  })
+})
+
+describe('vencimiento al editar (US-106)', () => {
+  it('se precarga como mes del input y cambiarlo o sacarlo es un cambio (CA-5)', () => {
+    const withDue = { ...loose, duePeriod: '2027-03-01' }
+    const original = debtEditInput(withDue)
+    expect(original.dueMonth).toBe('2027-03')
+    expect(debtEditInput(loose).dueMonth).toBe('')
+    expect(hasDebtChanges(original, original)).toBe(false)
+    expect(hasDebtChanges(original, { ...original, dueMonth: '' })).toBe(true)
+    expect(hasDebtChanges(original, { ...original, dueMonth: '2027-04' })).toBe(true)
+  })
+
+  it('un vencimiento anterior al mes de la deuda es un error de la edición', () => {
+    expect(debtEditErrors({ ...debtEditInput(loose), dueMonth: '2026-07' }, loose, TODAY).dueMonth).toBe(
+      'El vencimiento no puede ser anterior al mes de la deuda',
     )
   })
 })

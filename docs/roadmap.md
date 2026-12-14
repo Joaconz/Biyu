@@ -111,6 +111,7 @@ Ejecución en GitHub Actions ante cada push y cada pull request, levantando el s
 
 - **CRUD completo** ([#324](https://github.com/Joaconz/Biyu/issues/324)): editar un movimiento (US-84) y una deuda (US-86); borrado definitivo de movimientos, deudas, suscripciones y categorías (US-85, US-87 a US-89), con confirmación y un ADR nuevo porque contradice el soft delete de C10 (ADR-044, [#327](https://github.com/Joaconz/Biyu/issues/327)); reactivar una cuenta archivada (US-90).
 - **Deudas agrupadas por persona** (US-91, [#333](https://github.com/Joaconz/Biyu/issues/333)): el listado junta los nombres que solo difieren en mayúsculas, tildes o espacios y muestra el neto por persona. No cambia datos.
+- **Cuotas y vencimiento de deudas** (US-106 a US-109, [#440](https://github.com/Joaconz/Biyu/issues/440) a [#443](https://github.com/Joaconz/Biyu/issues/443), ADR-057): toda deuda tiene cuotas con mes de vencimiento opcional; la deuda suelta se puede cargar en cuotas, la de un gasto en cuotas sigue las de la tarjeta y el Resumen avisa lo que vence en el mes.
 - **Mejoras de UX** ([#325](https://github.com/Joaconz/Biyu/issues/325)): salen de la auditoría [#352](https://github.com/Joaconz/Biyu/issues/352). Se implementaron de otra forma de la que pedían las historias (barra flotante con Ajustes dentro, rebranding con tema claro y oscuro, Resumen con dona y tendencias, gráficos de Suscripciones, categorías con ícono): las historias US-92 a US-100 se adaptaron (US-95, US-96 controles de 44 px, US-99 separador de miles y US-100 sugerir personas ya cargadas se implementaron después) y se sumaron US-102 a US-105.
 - **Lo que no llegó a V2**: US-80 a US-83 (importar compras empezadas, guía del archivo, compartir con varias personas, deudas sueltas en el balance).
 - **Defectos de V2**: DEF-030 a DEF-037 se corrigen y se confirman en V3 ([#326](https://github.com/Joaconz/Biyu/issues/326)).
@@ -139,7 +140,7 @@ Listadas para saber que existen, no para construirlas. Cualquiera necesita su pr
 | Ciclo de cierre de tarjeta | Día de cierre por cuenta, desplazamiento de la primera imputación |
 | Suscripciones anuales o de frecuencia libre | Obliga a decidir si una anual se imputa entera o se prorratea en doce |
 | Tipo de cambio automático desde una API | Dólar MEP o blue, cargando el valor de referencia del período |
-| Pagos parciales de deudas | Historial de pagos por deuda |
+| Pagos de monto libre en deudas | Historial de pagos a cuenta. Las cuotas con vencimiento ya están en V3 (ADR-057, US-106 a US-109) |
 | Aplicación instalable (PWA) | Ícono en la pantalla de inicio |
 | Presupuestos por categoría, patrimonio neto, inversiones | Cambian el propósito del sistema: pasa de informar a controlar |
 | Metas de ahorro | Monto objetivo y fecha, con anillo de progreso (`docs/design/direccion-de-diseno.md` §4) |

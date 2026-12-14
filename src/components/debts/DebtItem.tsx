@@ -1,14 +1,16 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import { Link } from 'react-router'
 import { buttonVariants } from '@/components/ui/button'
-import { debtRowText, type DebtRecord } from '@/domain/debts'
+import { debtDue, debtRowText, type DebtRecord } from '@/domain/debts'
+import type { Period } from '@/domain/period'
 import { cn } from '@/lib/utils'
 
 /**
  * Fila de la lista de Deudas (US-38): persona y dirección arriba, la nota, y el monto a la derecha (en
  * US$, con su equivalente en pesos congelado, C5). Lo que se debe va en rojo, como en los totales. Al pie,
  * la fecha con el estado y las acciones: una pendiente tiene "Marcar saldada" (US-39) y una saldada,
- * "Volver a pendiente" (US-40).
+ * "Volver a pendiente" (US-40). Una pendiente con vencimiento muestra «Vence en…», «Vence este mes» o «Vencida»
+ * (US-106).
  */
 export function DebtItem({
   debt,
@@ -17,6 +19,7 @@ export function DebtItem({
   onReopen,
   onDelete,
   editHref,
+  todayPeriod,
 }: {
   debt: DebtRecord
   /** Esperando settle_debt o reopen_debt de esta fila. */
@@ -27,8 +30,11 @@ export function DebtItem({
   onDelete: (debt: DebtRecord) => void
   /** US-86: a dónde lleva «Editar». Solo una pendiente se edita (una saldada vuelve a pendiente primero). */
   editHref?: string
+  /** El mes de hoy en Argentina (ADR-021), para «Vencida» (US-106). */
+  todayPeriod: Period
 }) {
   const text = debtRowText(debt)
+  const due = debtDue(debt, todayPeriod)
   const settled = debt.status === 'settled'
   const iconAction = cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'text-muted-foreground')
   // ADR-052: datos arriba, acciones en un renglón al pie (antes iban apiladas bajo el monto y estiraban la fila).
@@ -71,6 +77,20 @@ export function DebtItem({
             >
               {text.status}
             </span>
+            {due && (
+              <span
+                data-testid="debts-row-due"
+                data-due={due.kind}
+                className={cn(
+                  'rounded-full px-2.5 py-0.5 text-caption font-medium',
+                  due.kind === 'overdue' && 'bg-destructive/12 text-destructive',
+                  due.kind === 'this_month' && 'bg-primary/12 text-primary',
+                  due.kind === 'upcoming' && 'bg-secondary text-muted-foreground',
+                )}
+              >
+                {due.text}
+              </span>
+            )}
           </div>
         </div>
 

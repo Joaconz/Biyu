@@ -2,6 +2,7 @@ import { AmountInput } from '@/components/shared/AmountInput'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { DueMonthField } from '@/components/debts/DueMonthField'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -301,6 +302,19 @@ export function DebtFormPage() {
             aria-describedby={shown('incurredOn') ? 'debt-form-date-error' : undefined}
           />
         </Field>
+
+        <DueMonthField
+          prefix="debt-form"
+          value={values.dueMonth}
+          incurredOn={values.incurredOn}
+          error={shown('dueMonth')}
+          onChange={(dueMonth) => {
+            change({ dueMonth })
+            // Elegir o sacar un mes desde el selector ya es terminar de tocarlo.
+            setTouched((t) => (t.dueMonth ? t : { ...t, dueMonth: true }))
+          }}
+          onBlur={blur('dueMonth')}
+        />
 
         <Field label="Nota (opcional)" htmlFor="debt-form-notes">
           <Input
