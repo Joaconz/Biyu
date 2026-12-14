@@ -2,7 +2,7 @@
 
 **Estado:** propuesta · **Fecha:** 2026-12
 **Relacionada:** ADR-001, ADR-013, ADR-021, ADR-036, ADR-040, ADR-056 · Modifica [ADR-037](037-deudas-se-escriben-por-rpc.md)
-(§3 transiciones, §5 totales) y [ADR-041](041-deudas-sueltas-en-el-balance.md) (§2, el evento «saldada») · Saca «pagos
+(§3 transiciones, §5 totales) y [ADR-041](041-deudas-sueltas-en-el-balance.md) (§2 y §3, el evento «saldada» y reabrir) · Saca «pagos
 parciales de deudas» del fuera de alcance de `02-behavior-spec.md` en su forma programada · US-106 a US-109
 
 ## Contexto
@@ -138,5 +138,6 @@ Hasta este ADR, el supuesto 5 de la spec y el glosario decían "no hay pagos par
 - Material de prueba: reparto con resto en las dos monedas, 1 y 24 cuotas, cruce de año, vencimiento en el borde de
   5 años, pagar en desorden, «Saldar todo» y deshacer el último pago, editar con y sin pagos, borrar y restaurar el
   gasto de origen.
-- Docs a actualizar: glosario (Deuda, Cuota de deuda, Vencimiento), `02-behavior-spec.md` (supuesto 5, fuera de
-  alcance, historias), `04-data-model.md` (tabla, I19, I20, RLS, consultas 8 y 10), roadmap y trazabilidad.
+- Docs a actualizar: glosario (Deuda, Cuota de deuda, Vencimiento), `02-behavior-spec.md` (supuesto 5 y fuera de
+  alcance; las historias US-106 a US-109 viven en sus issues y en la trazabilidad, como las demás de V3), C7 de
+  `03-architecture-spec.md`, `04-data-model.md` (tabla, I19, I20, RLS, consultas 8 y 10), roadmap y trazabilidad.
