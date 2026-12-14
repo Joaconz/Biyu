@@ -7,8 +7,9 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SegmentedControl } from '@/components/ui/segmented-control'
+import { DueMonthField } from '@/components/debts/DueMonthField'
 import { debtEditBlock, debtEditErrors, debtEditInput, debtFxText, hasDebtChanges, type EditableDebt } from '@/domain/debtEdit'
-import { firstDebtDraftError, MAX_NOTES_LENGTH, MAX_PERSON_LENGTH, type DebtDraftField, type DebtDraftInput } from '@/domain/debtDraft'
+import { duePeriodOf, firstDebtDraftError, MAX_NOTES_LENGTH, MAX_PERSON_LENGTH, type DebtDraftField, type DebtDraftInput } from '@/domain/debtDraft'
 import type { DebtDirection } from '@/domain/debts'
 import { toIsoDate } from '@/domain/period'
 import { tryParseMoney } from '@/domain/money'
@@ -151,6 +152,7 @@ function EditDebtForm({ debt, backTo }: { debt: EditableDebt; backTo: string }) 
         notes: values.notes.trim() || null,
         // Solo una deuda suelta manda fecha y dirección: la de un gasto sigue las del gasto.
         ...(isLinked ? {} : { incurredOn: values.incurredOn, direction: values.direction }),
+        duePeriod: duePeriodOf(values.dueMonth),
       })
       toast.success('Cambios guardados', { testId: 'debts-edited' })
       navigate(backTo)
@@ -244,6 +246,14 @@ function EditDebtForm({ debt, backTo }: { debt: EditableDebt; backTo: string }) 
             />
           </Field>
         )}
+
+        <DueMonthField
+          prefix="edit-debt"
+          value={values.dueMonth}
+          incurredOn={values.incurredOn}
+          error={shown('dueMonth')}
+          onChange={(dueMonth) => change({ dueMonth }, ['dueMonth'])}
+        />
 
         <Field label="Nota (opcional)" htmlFor="edit-debt-notes">
           <Input

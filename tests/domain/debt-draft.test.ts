@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   applyDebtReferenceRate,
   debtArsEquivalent,
+  dueMonthError,
+  duePeriodOf,
   emptyDebtDraftInput,
   firstDebtDraftError,
   toNewDebt,
@@ -22,7 +24,7 @@ const usd = (amount: string, fxRate: string) => draft({ currency: 'USD', amount,
 describe('estado inicial de Nueva deuda (US-36 CA-1)', () => {
   it('"Me deben", persona y monto vacíos, ARS, sin TC, fecha de hoy, nota vacía', () =>
     expect(emptyDebtDraftInput(TODAY)).toEqual({
-      direction: 'owed_to_me', person: '', amount: '', currency: 'ARS', fxRate: '', incurredOn: TODAY, notes: '',
+      direction: 'owed_to_me', person: '', amount: '', currency: 'ARS', fxRate: '', incurredOn: TODAY, notes: '', dueMonth: '',
     }))
 
   it('vacío no deja guardar y el primer motivo es el de la persona', () => {
@@ -136,4 +138,33 @@ describe('el monto formateado en es-AR se manda con su valor (US-99)', () => {
     ['1.234.567,89', '1234567.89'],
     ['20000', '20000'],
   ])('«%s» → %s', (amount, expected) => expect(toNewDebt(draft({ amount }), TODAY)!.amount.toFixed()).toBe(expected))
+})
+
+describe('mes de vencimiento (US-106, ADR-057 §5)', () => {
+  it('es opcional: vacío no da error y viaja como null', () => {
+    expect(validateDebtDraft(draft({ person: 'Ana', amount: '100' }), TODAY).dueMonth).toBeUndefined()
+    expect(toNewDebt(draft({ person: 'Ana', amount: '100' }), TODAY)?.duePeriod).toBeNull()
+  })
+
+  it('viaja como el día 1 del mes', () => {
+    expect(toNewDebt(draft({ person: 'Ana', amount: '100', dueMonth: '2027-03' }), TODAY)?.duePeriod).toBe('2027-03-01')
+    expect(duePeriodOf('')).toBeNull()
+  })
+
+  it.each([
+    ['2026-07', '2026-08-15', 'El vencimiento no puede ser anterior al mes de la deuda'],
+    ['2026-08', '2026-08-15', null],
+    ['2031-08', '2026-08-15', null],
+    ['2031-09', '2026-08-15', 'El vencimiento puede ser hasta 5 años después de la deuda'],
+    ['2027-13', '2026-08-15', 'Mes inválido'],
+    ['2027-03', 'no-es-fecha', null],
+  ])('CA-3, CA-4: vencimiento %s con deuda del %s → %s', (due, incurredOn, expected) => {
+    expect(dueMonthError(due, incurredOn)).toBe(expected)
+  })
+
+  it('un vencimiento inválido no deja guardar y su motivo va después del de la fecha', () => {
+    const errors = validateDebtDraft(draft({ person: 'Ana', amount: '100', incurredOn: '2026-08-15', dueMonth: '2026-07' }), TODAY)
+    expect(firstDebtDraftError(errors)).toBe('El vencimiento no puede ser anterior al mes de la deuda')
+    expect(toNewDebt(draft({ person: 'Ana', amount: '100', incurredOn: '2026-08-15', dueMonth: '2026-07' }), TODAY)).toBeNull()
+  })
 })

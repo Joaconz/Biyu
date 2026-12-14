@@ -94,6 +94,54 @@ export type Database = {
         }
         Relationships: []
       }
+      debt_installments: {
+        Row: {
+          amount: number
+          amount_ars: number
+          debt_id: string
+          due_period: string | null
+          id: string
+          installment_number: number
+          paid_at: string | null
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          amount_ars: number
+          debt_id: string
+          due_period?: string | null
+          id?: string
+          installment_number: number
+          paid_at?: string | null
+          user_id?: string
+        }
+        Update: {
+          amount?: number
+          amount_ars?: number
+          debt_id?: string
+          due_period?: string | null
+          id?: string
+          installment_number?: number
+          paid_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "debt_installments_debt_fk"
+            columns: ["debt_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "debt_installment_violations"
+            referencedColumns: ["debt_id", "user_id"]
+          },
+          {
+            foreignKeyName: "debt_installments_debt_fk"
+            columns: ["debt_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "debts"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       debts: {
         Row: {
           amount: number
@@ -104,6 +152,7 @@ export type Database = {
           fx_rate: number | null
           id: string
           incurred_on: string
+          installments_count: number
           notes: string | null
           person: string
           settled_at: string | null
@@ -120,6 +169,7 @@ export type Database = {
           fx_rate?: number | null
           id?: string
           incurred_on: string
+          installments_count?: number
           notes?: string | null
           person: string
           settled_at?: string | null
@@ -136,6 +186,7 @@ export type Database = {
           fx_rate?: number | null
           id?: string
           incurred_on?: string
+          installments_count?: number
           notes?: string | null
           person?: string
           settled_at?: string | null
@@ -466,6 +517,23 @@ export type Database = {
       }
     }
     Views: {
+      debt_installment_violations: {
+        Row: {
+          debt_amount: number | null
+          debt_amount_ars: number | null
+          debt_id: string | null
+          installments: number | null
+          installments_amount: number | null
+          installments_amount_ars: number | null
+          installments_count: number | null
+          last_paid_at: string | null
+          paid_installments: number | null
+          settled_at: string | null
+          status: Database["public"]["Enums"]["debt_status"] | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
       ledger_integrity_violations: {
         Row: {
           entries_amount: number | null
@@ -493,6 +561,7 @@ export type Database = {
           p_amount: number
           p_currency: Database["public"]["Enums"]["currency_code"]
           p_direction: Database["public"]["Enums"]["debt_direction"]
+          p_due_period?: string
           p_fx_rate: number
           p_incurred_on: string
           p_notes?: string
@@ -577,21 +646,18 @@ export type Database = {
         }
         Returns: string
       }
+      normalize_debt_due_period: {
+        Args: { p_due: string; p_incurred_on: string }
+        Returns: string
+      }
       pause_subscription: { Args: { p_subscription_id: string }; Returns: Json }
       period_label: { Args: { p_period: string }; Returns: string }
       purge_transaction: {
         Args: { p_transaction_id: string }
         Returns: undefined
       }
-      regenerate_ledger_entries: {
-        Args: {
-          p_amount: number
-          p_amount_ars: number
-          p_first_period: string
-          p_installments_count: number
-          p_transaction_id: string
-          p_user_id: string
-        }
+      regenerate_debt_installments: {
+        Args: { p_debt_id: string; p_first_due: string }
         Returns: undefined
       }
       reopen_debt: { Args: { p_debt_id: string }; Returns: undefined }
@@ -609,8 +675,10 @@ export type Database = {
       update_debt: {
         Args: {
           p_amount: number
+          p_clear_due_period?: boolean
           p_debt_id: string
           p_direction?: Database["public"]["Enums"]["debt_direction"]
+          p_due_period?: string
           p_incurred_on?: string
           p_notes?: string
           p_person: string

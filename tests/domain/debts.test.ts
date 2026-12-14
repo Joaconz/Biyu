@@ -8,6 +8,10 @@ import {
   debtRowText,
   debtTotals,
   debtUpdateErrorReason,
+  debtDue,
+  nextDuePeriod,
+  pendingAmount,
+  pendingAmountArs,
   isStaleDebtError,
   reopenedNoticeText,
   settledNoticeText,
@@ -23,7 +27,25 @@ import {
 } from '@/domain/debts'
 import { Decimal } from '@/domain/money'
 
-const debt = (over: Partial<DebtRecord>): DebtRecord => ({
+// Sin `installments`, la deuda tiene una sola cuota por el total, paga si la deuda está saldada (ADR-057), con el
+// vencimiento de `due` si se da.
+const debt = ({ due, ...over }: Partial<DebtRecord> & { due?: string }): DebtRecord => {
+  const base = baseDebt(over)
+  return {
+    ...base,
+    installments: over.installments ?? [
+      {
+        number: 1,
+        amount: base.amount,
+        amountArs: base.amountArs,
+        duePeriod: due ?? null,
+        paidAt: base.status === 'settled' ? (base.settledAt ?? '2026-10-01T12:00:00+00:00') : null,
+      },
+    ],
+  }
+}
+
+const baseDebt = (over: Partial<DebtRecord>): DebtRecord => ({
   id: 'd',
   person: 'Sofía',
   direction: 'owed_to_me',
@@ -38,6 +60,7 @@ const debt = (over: Partial<DebtRecord>): DebtRecord => ({
   transactionId: null,
   linkedTransactionDeleted: false,
   origin: null,
+  installments: [],
   ...over,
 })
 
@@ -434,5 +457,87 @@ describe('eliminar una deuda (US-87)', () => {
     const e = debtDeletionEffect(shared, [lent, shared])
     expect(e.balanceNote).toBeNull()
     expect(e.keepsExpense).toBe(true)
+  })
+})
+
+describe('vencimiento de una deuda (US-106, ADR-057)', () => {
+  const HOY = { year: 2026, month: 12 }
+
+  it('CA-1: «Vence en…» con un mes posterior al de hoy; sin vencimiento no muestra nada', () => {
+    expect(debtDue(debt({ due: '2027-03-01' }), HOY)).toEqual({
+      kind: 'upcoming', period: { year: 2027, month: 3 }, text: 'Vence en marzo 2027',
+    })
+    expect(debtDue(debt({}), HOY)).toBeNull()
+  })
+
+  it('«Vence este mes» con el mes de hoy', () => {
+    expect(debtDue(debt({ due: '2026-12-01' }), HOY)).toMatchObject({ kind: 'this_month', text: 'Vence este mes' })
+  })
+
+  it('CA-2: una pendiente de un mes anterior está vencida; una saldada nunca', () => {
+    expect(debtDue(debt({ due: '2026-11-01' }), HOY)).toMatchObject({ kind: 'overdue', text: 'Vencida: noviembre 2026' })
+    expect(debtDue(debt({ due: '2026-11-01', status: 'settled', settledAt: '2026-12-01T12:00:00+00:00' }), HOY)).toBeNull()
+  })
+
+  it('cruce de año: diciembre de 2026 está vencido en enero de 2027', () => {
+    expect(debtDue(debt({ due: '2026-12-01' }), { year: 2027, month: 1 })?.kind).toBe('overdue')
+  })
+
+  it('la deuda de un gasto eliminado no muestra vencimiento (ADR-037 §4)', () => {
+    expect(debtDue(debt({ due: '2026-11-01', transactionId: 't', linkedTransactionDeleted: true }), HOY)).toBeNull()
+  })
+
+  it('el vencimiento es el de la primera cuota sin pagar', () => {
+    const plan = debt({
+      amount: '300.00', amountArs: '300.00',
+      installments: [
+        { number: 1, amount: '100.00', amountArs: '100.00', duePeriod: '2026-11-01', paidAt: '2026-11-05T12:00:00+00:00' },
+        { number: 2, amount: '100.00', amountArs: '100.00', duePeriod: '2026-12-01', paidAt: null },
+        { number: 3, amount: '100.00', amountArs: '100.00', duePeriod: '2027-01-01', paidAt: null },
+      ],
+    })
+    expect(nextDuePeriod(plan)).toBe('2026-12-01')
+    expect(debtDue(plan, HOY)?.kind).toBe('this_month')
+    expect(pendingAmountArs(plan).toFixed(2)).toBe('200.00')
+    expect(debtTotals([plan]).owedToMe.toFixed(2)).toBe('200.00')
+  })
+
+  it('CA-6: «Pendientes» muestra primero las que vencen, la más vieja arriba; después las demás como siempre', () => {
+    const list = [
+      debt({ id: 'sin-vieja', incurredOn: '2026-08-01' }),
+      debt({ id: 'marzo', incurredOn: '2026-09-01', due: '2027-03-01' }),
+      debt({ id: 'sin-nueva', incurredOn: '2026-10-01' }),
+      debt({ id: 'vencida', incurredOn: '2026-07-01', due: '2026-10-01' }),
+    ]
+    expect(debtsForFilter(list, 'pending').map((d) => d.id)).toEqual(['vencida', 'marzo', 'sin-nueva', 'sin-vieja'])
+  })
+
+  it('a igual vencimiento, por fecha de la deuda como siempre', () => {
+    const list = [
+      debt({ id: 'ago', incurredOn: '2026-08-01', due: '2027-01-01' }),
+      debt({ id: 'oct', incurredOn: '2026-10-01', due: '2027-01-01' }),
+    ]
+    expect(debtsForFilter(list, 'pending').map((d) => d.id)).toEqual(['oct', 'ago'])
+  })
+
+  it('«Todas» no cambia su orden por el vencimiento', () => {
+    const list = [debt({ id: 'con', incurredOn: '2026-08-01', due: '2026-09-01' }), debt({ id: 'sin', incurredOn: '2026-10-01' })]
+    expect(debtsForFilter(list, 'all').map((d) => d.id)).toEqual(['sin', 'con'])
+  })
+})
+
+describe('lo que falta pagar con cuotas pagas (ADR-057 §9)', () => {
+  it('el neto de una persona (US-91) cuenta solo las cuotas sin pagar, en la moneda de la deuda', () => {
+    const plan = debt({
+      id: 'plan', person: 'Juan', currency: 'USD', amount: '30.00', amountArs: '36000.00',
+      installments: [
+        { number: 1, amount: '10.00', amountArs: '12000.00', duePeriod: '2026-11-01', paidAt: '2026-11-03T12:00:00+00:00' },
+        { number: 2, amount: '10.00', amountArs: '12000.00', duePeriod: '2026-12-01', paidAt: null },
+        { number: 3, amount: '10.00', amountArs: '12000.00', duePeriod: '2027-01-01', paidAt: null },
+      ],
+    })
+    expect(pendingAmount(plan).toFixed(2)).toBe('20.00')
+    const [entry] = groupDebtsByPerson([plan, debt({ id: 'otra', person: 'juan', amount: '5000.00', amountArs: '5000.00' })])
+    expect(entry.kind === 'group' && entry.group.nets.map((n) => `${n.currency} ${n.net.toFixed(2)}`)).toEqual(['ARS 5000.00', 'USD 20.00'])
   })
 })

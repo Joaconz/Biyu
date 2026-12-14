@@ -1,13 +1,16 @@
 import type { DebtDirection } from './debts'
 import { MAX_FX_RATE, type Currency } from './fx'
 import { convertToArs, Decimal, formatArs, formatRate, parseMoney, tryParseMoney } from './money'
-import { isSamePeriod, isValidIsoDate, tryPeriodOf, type Period } from './period'
+import { addMonths, isPeriodBefore, isSamePeriod, isValidIsoDate, parsePeriod, toDbDate, tryPeriodOf, type Period } from './period'
 import { MAX_PERSON_LENGTH } from './sharedDebt'
 import { MAX_AMOUNT } from './validation'
 
 /** Largo máximo de la nota, igual que create_debt (ADR-037 §2). */
 export const MAX_NOTES_LENGTH = 200
 export { MAX_PERSON_LENGTH }
+
+/** ADR-057 §5: el vencimiento puede estar hasta 60 meses después del mes de la deuda, igual que la base. */
+export const MAX_DUE_MONTHS_AHEAD = 60
 
 /**
  * Lo que tiene cargado "Nueva deuda" (US-36), como lo tipeó el usuario: los montos quedan como
@@ -21,13 +24,15 @@ export interface DebtDraftInput {
   fxRate: string
   incurredOn: string // YYYY-MM-DD
   notes: string
+  /** Mes de vencimiento (US-106) como lo da `<input type="month">`: «2027-03», o vacío si no tiene. */
+  dueMonth: string
 }
 
-export type DebtDraftField = 'person' | 'amount' | 'fxRate' | 'incurredOn'
+export type DebtDraftField = 'person' | 'amount' | 'fxRate' | 'incurredOn' | 'dueMonth'
 export type DebtDraftErrors = Partial<Record<DebtDraftField, string>>
 
 /** Orden en pantalla: el motivo junto a "Guardar deuda" es el del primero de estos con error. */
-export const DEBT_DRAFT_FIELDS: readonly DebtDraftField[] = ['person', 'amount', 'fxRate', 'incurredOn']
+export const DEBT_DRAFT_FIELDS: readonly DebtDraftField[] = ['person', 'amount', 'fxRate', 'incurredOn', 'dueMonth']
 
 /** La deuda lista para create_debt: persona y nota recortadas, montos en Decimal (C2). */
 export interface NewDebt {
@@ -38,11 +43,13 @@ export interface NewDebt {
   fxRate: Decimal | null
   incurredOn: string
   notes: string | null
+  /** Día 1 del mes de vencimiento («2027-03-01»), o null (US-106, ADR-057). */
+  duePeriod: string | null
 }
 
 /** Estado inicial (CA-1): "Me deben", ARS y la fecha de hoy (`today` entra por parámetro, C1). */
 export function emptyDebtDraftInput(today: string): DebtDraftInput {
-  return { direction: 'owed_to_me', person: '', amount: '', currency: 'ARS', fxRate: '', incurredOn: today, notes: '' }
+  return { direction: 'owed_to_me', person: '', amount: '', currency: 'ARS', fxRate: '', incurredOn: today, notes: '', dueMonth: '' }
 }
 
 /**
@@ -84,7 +91,31 @@ export function validateDebtDraft(input: DebtDraftInput, today: string): DebtDra
 
   if (!isValidIsoDate(input.incurredOn)) errors.incurredOn = 'Fecha inválida'
   else if (input.incurredOn > today) errors.incurredOn = 'La fecha no puede ser futura'
+
+  const dueError = dueMonthError(input.dueMonth, input.incurredOn)
+  if (dueError) errors.dueMonth = dueError
   return errors
+}
+
+/**
+ * US-106, ADR-057 §5: el vencimiento es opcional; si está, no puede ser anterior al mes de la deuda ni pasar
+ * 60 meses después. Con la fecha de la deuda inválida solo se revisa que el mes se pueda leer.
+ */
+export function dueMonthError(dueMonth: string, incurredOn: string): string | null {
+  if (dueMonth === '') return null
+  const due = parsePeriod(dueMonth)
+  if (!due) return 'Mes inválido'
+  const first = tryPeriodOf(incurredOn)
+  if (!first) return null
+  if (isPeriodBefore(due, first)) return 'El vencimiento no puede ser anterior al mes de la deuda'
+  if (isPeriodBefore(addMonths(first, MAX_DUE_MONTHS_AHEAD), due)) return 'El vencimiento puede ser hasta 5 años después de la deuda'
+  return null
+}
+
+/** «2027-03» → «2027-03-01», el `due_period` que guarda la base; vacío → null. */
+export function duePeriodOf(dueMonth: string): string | null {
+  const due = parsePeriod(dueMonth)
+  return due ? toDbDate(due) : null
 }
 
 /** El primer error en el orden de la pantalla, para `debt-form-hint`; null si no hay. */
@@ -107,6 +138,7 @@ export function toNewDebt(input: DebtDraftInput, today: string): NewDebt | null 
     fxRate: input.currency === 'USD' ? parseMoney(input.fxRate) : null,
     incurredOn: input.incurredOn,
     notes: notes ? notes : null,
+    duePeriod: duePeriodOf(input.dueMonth),
   }
 }
 

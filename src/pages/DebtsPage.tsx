@@ -24,7 +24,9 @@ import {
   type DebtRecord,
   type DebtStatusFilter,
 } from '@/domain/debts'
+import { currentPeriod } from '@/domain/period'
 import { useDebts } from '@/hooks/useDebts'
+import { todayInArgentina } from '@/lib/clock'
 import { reopenDebt, settleDebt } from '@/lib/debts'
 
 const UNDO_MS = 5000
@@ -38,6 +40,8 @@ export function DebtsPage() {
   const direction = parseDebtDirectionFilter(params.get('direction'))
   const debtsState = useDebts()
   const { reload } = debtsState
+  // US-106: «Vencida» se mide contra el mes de hoy en Argentina, el mismo de las RPC (ADR-021).
+  const todayPeriod = currentPeriod(todayInArgentina())
   // Las filas que esperan settle_debt o reopen_debt. El ref corta el doble toque antes de que React
   // vuelva a pintar el botón deshabilitado (US-39 CA-3); el estado es lo que se ve.
   const busyRef = useRef(new Set<string>())
@@ -216,6 +220,7 @@ export function DebtsPage() {
                     onReopen={handleReopen}
                     onDelete={setToDelete}
                     editHref={editHref}
+                    todayPeriod={todayPeriod}
                   />
                 ) : (
                   <DebtItem
@@ -226,6 +231,7 @@ export function DebtsPage() {
                     onReopen={handleReopen}
                     onDelete={setToDelete}
                     editHref={editHref(entry.debt)}
+                    todayPeriod={todayPeriod}
                   />
                 ),
               )}

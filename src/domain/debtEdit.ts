@@ -2,6 +2,7 @@ import { validateDebtDraft, type DebtDraftErrors, type DebtDraftInput } from './
 import type { DebtDirection, DebtStatus } from './debts'
 import type { Currency } from './fx'
 import { formatArs, formatRate, formatUsd, parseMoney, tryParseMoney } from './money'
+import { formatPeriod, fromDbDate } from './period'
 
 // Editar una deuda (US-86; ADR-037). Funciones puras: `today` entra por
 // parámetro (C1) y los montos son Decimal (C2).
@@ -19,6 +20,8 @@ export interface EditableDebt {
   incurredOn: string // YYYY-MM-DD
   notes: string | null
   status: DebtStatus
+  /** Vencimiento de la cuota 1 («2027-03-01»), o null (US-106, ADR-057). */
+  duePeriod: string | null
   /** El gasto de origen (ADR-036), o null si la deuda es suelta. */
   linked: { amount: string; currency: Currency; categoryName: string | null; deleted: boolean } | null
 }
@@ -50,6 +53,7 @@ export function debtEditInput(debt: EditableDebt): DebtDraftInput {
     fxRate: debt.fxRate ? parseMoney(debt.fxRate).toFixed() : '',
     incurredOn: debt.incurredOn,
     notes: debt.notes ?? '',
+    dueMonth: debt.duePeriod ? formatPeriod(fromDbDate(debt.duePeriod)) : '',
   }
 }
 
@@ -63,7 +67,8 @@ export function hasDebtChanges(original: DebtDraftInput, current: DebtDraftInput
     original.person.trim() !== current.person.trim() ||
     original.notes.trim() !== current.notes.trim() ||
     original.incurredOn !== current.incurredOn ||
-    original.direction !== current.direction
+    original.direction !== current.direction ||
+    original.dueMonth !== current.dueMonth
   )
 }
 
