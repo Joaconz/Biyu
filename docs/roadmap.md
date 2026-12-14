@@ -139,7 +139,7 @@ Listadas para saber que existen, no para construirlas. Cualquiera necesita su pr
 | Ciclo de cierre de tarjeta | Día de cierre por cuenta, desplazamiento de la primera imputación |
 | Suscripciones anuales o de frecuencia libre | Obliga a decidir si una anual se imputa entera o se prorratea en doce |
 | Tipo de cambio automático desde una API | Dólar MEP o blue, cargando el valor de referencia del período |
-| Pagos parciales de deudas | Historial de pagos por deuda |
+| Pagos de monto libre en deudas | Historial de pagos a cuenta. Las cuotas con vencimiento ya están en V3 (ADR-057, US-106 a US-109) |
 | Aplicación instalable (PWA) | Ícono en la pantalla de inicio |
 | Presupuestos por categoría, patrimonio neto, inversiones | Cambian el propósito del sistema: pasa de informar a controlar |
 | Metas de ahorro | Monto objetivo y fecha, con anillo de progreso (`docs/design/direccion-de-diseno.md` §4) |

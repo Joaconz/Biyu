@@ -152,7 +152,13 @@ Un compromiso de dinero entre el usuario y otra persona, en una de dos direccion
 - `owed_to_me` — alguien le debe (típicamente: pagó algo compartido con su tarjeta)
 - `i_owe` — el usuario le debe a alguien
 
-Estado: `pending` o `settled`. No hay pagos parciales.
+Estado: `pending` o `settled`. Está saldada cuando todas sus cuotas están pagas (ADR-057). No hay pagos de monto libre: solo se paga una cuota entera.
+
+### Cuota de deuda (`DebtInstallment`)
+Una parte de una deuda con monto conocido y, opcionalmente, un mes de vencimiento. Toda deuda tiene al menos una: una deuda común es una deuda de una cuota. Las cuotas suman exactamente el monto de la deuda y la última absorbe el resto, como las imputaciones (C3). Cada cuota se marca pagada (`paid_at`) por separado. No es una imputación: no cambia lo gastado del mes (ver ADR-057).
+
+### Vencimiento de una deuda
+El mes en que hay que pagar o cobrar una cuota (`due_period`, día 1 del mes). Una cuota pendiente está **vencida** cuando su mes es anterior al de hoy en Argentina (ADR-021), y **vence este mes** cuando es el mismo. Es por mes, no por día.
 
 ### Deuda vinculada
 Una deuda que nació de una transacción concreta (`transaction_id` presente). El monto de una deuda vinculada no puede superar el monto de la transacción de origen.

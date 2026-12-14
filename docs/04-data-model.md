@@ -1,6 +1,6 @@
 # Modelo de datos
 
-_Nueve tablas. El corazón del modelo es la separación entre `transactions` (el evento) y `ledger_entries` (su impacto mensual)._
+_Diez tablas. El corazón del modelo es la separación entre `transactions` (el evento) y `ledger_entries` (su impacto mensual)._
 
 ---
 
@@ -18,7 +18,7 @@ users
     ├──< transactions ──< ledger_entries
     │         │
     │         └──< debts   (debts.transaction_id opcional)
-    ├──< debts
+    ├──< debts ──< debt_installments   (toda deuda tiene al menos una cuota, ADR-057)
     └──< imports   (registro de cada importación desde Excel, ADR-035)
 ```
 
@@ -210,7 +210,28 @@ La imputación mensual. **Esto es lo que suma el dashboard.**
 | settled_at | timestamptz | null si pending |
 | notes | text | hasta 200 caracteres (`debts_notes_length`, ADR-037 §2) |
 | incurred_on | date | |
+| installments_count | int | de 1 a 24, default 1: cuántas cuotas tiene (ADR-057, I19) |
 | created_at | timestamptz | |
+
+Único: (`id`, `user_id`), destino de la FK compuesta de `debt_installments`.
+
+## `debt_installments`
+
+Las cuotas de una deuda (ADR-057). Una deuda común tiene una sola. **De solo lectura para el cliente**: la escriben
+las RPC de deudas y un trigger `after insert` en `debts` que crea la cuota 1 de toda deuda nueva.
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| id | uuid PK | |
+| user_id | uuid FK → users | denormalizado, filtro de RLS |
+| debt_id | uuid | FK compuesta (`debt_id`, `user_id`) → `debts (id, user_id)`, on delete cascade |
+| installment_number | int | 1 .. `debts.installments_count` |
+| amount | numeric(14,2) | > 0, en la moneda de la deuda |
+| amount_ars | numeric(14,2) | > 0; reparto de `debts.amount_ars` con absorción del resto, como I1' |
+| due_period | date | día 1 del mes de vencimiento, o null (solo en una deuda de una cuota) |
+| paid_at | timestamptz | null si está pendiente; reloj del servidor |
+
+Único: (`debt_id`, `installment_number`). Índice: (`user_id`, `due_period`).
 
 ---
 
@@ -239,6 +260,8 @@ Cada una tiene un test. Si una no se puede testear, está mal formulada.
 | I16 | La puesta al día es idempotente: ejecutarla dos veces sobre el mismo estado no crea ninguna transacción nueva | Dominio (función pura) + I11 en la base |
 | I17 | La puesta al día nunca genera una ocurrencia con `subscription_period` posterior al período corriente, anterior a `generate_from_period`, o posterior a `end_period` | Dominio |
 | I18 | No hay dos transacciones del mismo usuario con el mismo `request_id` (ADR-034): reintentar `create_transaction` con la misma clave devuelve la transacción ya creada | Índice único parcial `(user_id, request_id) where request_id is not null` + `create_transaction` |
+| I19 | Una deuda tiene exactamente `installments_count` cuotas, numeradas de 1 a N sin huecos; `Σ amount = debts.amount` y `Σ amount_ars = debts.amount_ars`. Si hay vencimientos, son meses consecutivos desde el de la cuota 1, y en una deuda de más de una cuota todas lo tienen (ADR-057) | Trigger `after insert` en `debts` + RPC de deudas + vista `debt_installment_violations` |
+| I20 | `debts.status = 'settled'` si y solo si todas sus cuotas tienen `paid_at`, y entonces `settled_at` es el `paid_at` más reciente (ADR-057) | RPC de deudas + vista `debt_installment_violations` |
 
 **I1' — por qué existe además de I1.** I1 garantiza que las cuotas en la moneda original
 suman el total original. No garantiza lo mismo en ARS: convertir cada cuota por separado y
@@ -299,7 +322,7 @@ aplicación intermedia que filtre por dueño: **Row Level Security es la autoriz
 no una red de contención adicional.
 
 Cada tabla (`categories`, `accounts`, `fx_rates`, `subscriptions`, `transactions`,
-`ledger_entries`, `debts`, `imports`) tiene una política, como mínimo:
+`ledger_entries`, `debts`, `debt_installments`, `imports`) tiene una política, como mínimo:
 
 ```sql
 create policy "select_own_rows" on transactions
@@ -309,8 +332,8 @@ create policy "select_own_rows" on transactions
 -- transactions y ledger_entries se escriben únicamente vía create_transaction (ADR-020);
 -- subscriptions, por RPC (create_subscription y las operaciones de ADR-030); debts, vía
 -- create_transaction (deuda vinculada, ADR-036), create_debt (deuda suelta, US-36) y
--- settle_debt / reopen_debt (estado, US-39), ADR-037 §1; imports, solo vía import_transactions
--- (ADR-035).
+-- settle_debt / reopen_debt (estado, US-39), ADR-037 §1; debt_installments, por las mismas RPC y un
+-- trigger en debts (ADR-057); imports, solo vía import_transactions (ADR-035).
 ```
 
 Reglas, sin excepciones:
@@ -403,8 +426,9 @@ parten de otra tabla — está indicado en cada una.
 8. **Movimiento de deudas sueltas** — parte de `debts` con `transaction_id is null` (US-83, ADR-041). El
    gasto neto del período suma este movimiento con el signo invertido (consulta 9), que suma el `amount_ars` congelado de cada
    *evento* cuyo día cae en el período, en hora de Argentina: el alta (`incurred_on`) resta si la deuda es
-   `owed_to_me` y suma si es `i_owe`; la saldada (`settled_at`, con `status = 'settled'`) hace lo contrario.
-   Reabrir pone `settled_at` en nulo y el evento desaparece. Gastado, ingresos, el desglose y el neto de
+   `owed_to_me` y suma si es `i_owe`; cada cuota pagada (`debt_installments.paid_at`, por su `amount_ars`) hace lo
+   contrario (ADR-057 §9; con una sola cuota es el evento «saldada» de siempre). Deshacer un pago pone `paid_at` en
+   nulo y el evento desaparece. Gastado, ingresos, el desglose y el neto de
    reembolsos no cambian. Se calcula en `src/domain/summary.ts` (`looseDebtMovement`).
 9. **Gasto neto según las preferencias** (US-101, ADR-047, ADR-053) — `gastos − Σ aporte(opción incluida)`, donde el
    aporte de cada opción al resultado «ingresos − gastos» es: `+ingresos` si `balance_income`; el movimiento de las
@@ -415,6 +439,10 @@ parten de otra tabla — está indicado en cada una.
    `src/domain/balance.ts` (`computeNetSpent`, `spentView`), que también arma el desglose de la hoja del héroe
    (`spentBreakdown`, ADR-053): las líneas incluidas suman exactamente el número.
 
+10. **Deudas que vencen en el período** (US-109, ADR-057) — parte de `debt_installments`: cuotas sin `paid_at` con
+   `due_period` igual al período, de deudas visibles (I10), sumadas por dirección en `amount_ars`; y cuántas cuotas
+   pendientes tienen `due_period` anterior al mes de hoy. Es un recordatorio: no entra en el gasto neto (consulta 9).
+
 ## Vista de integridad
 
 `ledger_integrity_violations` expone las transacciones cuya suma de imputaciones no cuadra
@@ -422,3 +450,7 @@ contra I1 o I1', o cuya cantidad de imputaciones no cuadra con I2 — no deberí
 el único generador de imputaciones es `create_transaction` ([ADR-020](adr/020-create-transaction-security-definer.md)). Sirve de aserción en los
 tests de integración y de herramienta de inspección manual si alguna vez hay que
 sospechar de datos escritos por fuera del camino normal.
+
+`debt_installment_violations` hace lo mismo con las deudas (ADR-057): devuelve las que no cumplen I19 (cantidad,
+numeración o suma de las cuotas en las dos monedas) o I20 (estado y `settled_at` contra los `paid_at`). Tampoco
+debería devolver filas nunca.
